@@ -33,7 +33,10 @@ class Config:
     }
     
     # Open Gateway Configuration
-    GATEWAY_BASE_URL = os.getenv('GATEWAY_BASE_URL', 'https://gateway.viettel.com')
+    # GATEWAY_ACCESS_URL: For OAuth endpoints (authorize, token)
+    GATEWAY_ACCESS_URL = os.getenv('GATEWAY_ACCESS_URL', 'https://developers-access.viettel.vn')
+    # GATEWAY_API_URL: For CAMARA API endpoints (device-phone-number)
+    GATEWAY_API_URL = os.getenv('GATEWAY_API_URL', 'https://developers-api.viettel.vn')
     GATEWAY_CLIENT_ID = os.getenv('GATEWAY_CLIENT_ID', '')
     GATEWAY_REDIRECT_URI = os.getenv('GATEWAY_REDIRECT_URI', 'http://localhost:5000/callback')
     LOGIN_HINT_TOKEN = os.getenv('LOGIN_HINT_TOKEN', '')

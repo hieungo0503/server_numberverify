@@ -44,7 +44,8 @@ def get_gateway_client() -> GatewayClient:
     """Get or create GatewayClient from app context."""
     if 'gateway_client' not in g:
         g.gateway_client = GatewayClient(
-            base_url=current_app.config['GATEWAY_BASE_URL'],
+            gateway_access_url=current_app.config['GATEWAY_ACCESS_URL'],
+            gateway_api_url=current_app.config['GATEWAY_API_URL'],
             client_id=current_app.config['GATEWAY_CLIENT_ID'],
             redirect_uri=current_app.config['GATEWAY_REDIRECT_URI'],
             security_manager=get_security_manager(),

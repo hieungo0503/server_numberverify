@@ -170,18 +170,17 @@ flask run --debug --port 5000
 }
 ```
 
-## Environment Variables
-
-| Variable               | Mô Tả                           |
-|------------------------|----------------------------------|
-| FLASK_ENV              | development / production         |
-| SECRET_KEY             | Flask secret key                 |
-| DATABASE_URL           | PostgreSQL connection string     |
-| GATEWAY_BASE_URL       | Viettel Open Gateway base URL    |
-| GATEWAY_CLIENT_ID      | OAuth client ID                  |
-| GATEWAY_REDIRECT_URI   | OAuth callback URI               |
-| PRIVATE_KEY_PATH       | Path to RSA private key          |
-| PUBLIC_KEY_PATH        | Path to RSA public key           |
+| Variable               | Mô Tả                                              |
+|------------------------|----------------------------------------------------|
+| FLASK_ENV              | development / production                           |
+| SECRET_KEY             | Flask secret key                                   |
+| DATABASE_URL           | PostgreSQL connection string                       |
+| GATEWAY_ACCESS_URL     | Viettel Gateway URL cho OAuth (authorize, token)   |
+| GATEWAY_API_URL        | Viettel Gateway URL cho CAMARA API                 |
+| GATEWAY_CLIENT_ID      | OAuth client ID                                    |
+| GATEWAY_REDIRECT_URI   | OAuth callback URI                                 |
+| PRIVATE_KEY_PATH       | Path to RSA private key                            |
+| PUBLIC_KEY_PATH        | Path to RSA public key                             |
 
 ## Production Deployment
 

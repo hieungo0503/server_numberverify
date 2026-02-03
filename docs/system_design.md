@@ -119,6 +119,10 @@ SECRET_KEY=<random_string_for_flask_session>
 DATABASE_URL=postgresql://user:pass@localhost:5432/afs_db
 
 # Open Gateway Config
+# GATEWAY_ACCESS_URL: For OAuth endpoints (authorize, token)
+GATEWAY_ACCESS_URL=https://developers-access.viettel.vn
+# GATEWAY_API_URL: For CAMARA API endpoints (device-phone-number)
+GATEWAY_API_URL=https://developers-api.viettel.vn
 GATEWAY_CLIENT_ID=<client_id_from_portal>
 GATEWAY_REDIRECT_URI=https://api.myapp.com/callback
 LOGIN_HINT_TOKEN=<optional>

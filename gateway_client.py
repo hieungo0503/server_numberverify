@@ -53,11 +53,12 @@ class GatewayClient:
     # API Endpoints (relative to base URL)
     AUTHORIZE_ENDPOINT = '/security-domain/oauth/authorize'
     TOKEN_ENDPOINT = '/security-domain/oauth/token'
-    DEVICE_PHONE_ENDPOINT = '/camara/number-verification/v1/device-phone-number'
+    DEVICE_PHONE_ENDPOINT = '/afp/number-verification/v1/device-phone-number'
     
     def __init__(
         self,
-        base_url: str,
+        gateway_access_url: str,
+        gateway_api_url: str,
         client_id: str,
         redirect_uri: str,
         security_manager: SecurityManager,
@@ -69,7 +70,10 @@ class GatewayClient:
         Initialize GatewayClient.
         
         Args:
-            base_url: Base URL of the Open Gateway (e.g., 'https://gateway.viettel.com').
+            gateway_access_url: Base URL for OAuth endpoints (authorize, token).
+                               e.g., 'https://developers-access.viettel.vn'
+            gateway_api_url: Base URL for CAMARA API endpoints (device-phone-number).
+                            e.g., 'https://developers-api.viettel.vn'
             client_id: OAuth client ID.
             redirect_uri: Registered OAuth callback URI.
             security_manager: SecurityManager instance for JWT operations.
@@ -77,7 +81,8 @@ class GatewayClient:
             backoff_factor: Multiplier for exponential backoff.
             timeout: Request timeout in seconds.
         """
-        self.base_url = base_url.rstrip('/')
+        self.gateway_access_url = gateway_access_url.rstrip('/')
+        self.gateway_api_url = gateway_api_url.rstrip('/')
         self.client_id = client_id
         self.redirect_uri = redirect_uri
         self.security_manager = security_manager
@@ -92,9 +97,13 @@ class GatewayClient:
             'User-Agent': 'AFS-Backend/1.0'
         })
     
-    def _get_full_url(self, endpoint: str) -> str:
-        """Construct full URL from endpoint."""
-        return f"{self.base_url}{endpoint}"
+    def _get_access_url(self, endpoint: str) -> str:
+        """Construct full URL for OAuth endpoints (authorize, token)."""
+        return f"{self.gateway_access_url}{endpoint}"
+    
+    def _get_api_url(self, endpoint: str) -> str:
+        """Construct full URL for CAMARA API endpoints."""
+        return f"{self.gateway_api_url}{endpoint}"
     
     def _request_with_retry(
         self,
@@ -218,7 +227,7 @@ class GatewayClient:
         if login_hint_token:
             params['login_hint_token'] = login_hint_token
         
-        authorize_url = self._get_full_url(self.AUTHORIZE_ENDPOINT)
+        authorize_url = self._get_access_url(self.AUTHORIZE_ENDPOINT)
         full_url = f"{authorize_url}?{urlencode(params)}"
         logger.debug(f"Built authorization URL (simple): {full_url}")
         return full_url
@@ -269,7 +278,7 @@ class GatewayClient:
             'request': jar,  # Signed JWT Authorization Request
         }
         
-        authorize_url = self._get_full_url(self.AUTHORIZE_ENDPOINT)
+        authorize_url = self._get_access_url(self.AUTHORIZE_ENDPOINT)
         full_url = f"{authorize_url}?{urlencode(params)}"
         logger.debug(f"Built authorization URL (with JAR): {authorize_url}?client_id=...&request=<JAR>")
         return full_url
@@ -290,7 +299,7 @@ class GatewayClient:
         Raises:
             GatewayAuthError: If token exchange fails.
         """
-        token_url = self._get_full_url(self.TOKEN_ENDPOINT)
+        token_url = self._get_access_url(self.TOKEN_ENDPOINT)
         
         # Create client assertion for authentication
         client_assertion = self.security_manager.create_client_assertion(
@@ -341,7 +350,7 @@ class GatewayClient:
         Raises:
             GatewayError: If the request fails.
         """
-        device_url = self._get_full_url(self.DEVICE_PHONE_ENDPOINT)
+        device_url = self._get_api_url(self.DEVICE_PHONE_ENDPOINT)
         
         response = self._request_with_retry(
             'GET',
@@ -386,7 +395,8 @@ def create_gateway_client(app_config, security_manager: SecurityManager) -> Gate
         Configured GatewayClient instance.
     """
     return GatewayClient(
-        base_url=app_config.get('GATEWAY_BASE_URL'),
+        gateway_access_url=app_config.get('GATEWAY_ACCESS_URL'),
+        gateway_api_url=app_config.get('GATEWAY_API_URL'),
         client_id=app_config.get('GATEWAY_CLIENT_ID'),
         redirect_uri=app_config.get('GATEWAY_REDIRECT_URI'),
         security_manager=security_manager,

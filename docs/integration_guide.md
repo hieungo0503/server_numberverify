@@ -98,7 +98,7 @@ def create_jar(
     redirect_uri: str,
     state: str,
     scope: str = 'openid phone',
-    gateway_url: str = 'https://gateway.viettel.com'
+    gateway_access_url: str = 'https://developers-access.viettel.vn'
 ) -> str:
     """
     Create a signed JWT Authorization Request.
@@ -129,7 +129,7 @@ def create_jar(
     
     payload = {
         'iss': client_id,
-        'aud': gateway_url,
+        'aud': gateway_access_url,
         'client_id': client_id,
         'redirect_uri': redirect_uri,
         'scope': scope,
@@ -173,7 +173,7 @@ def create_client_assertion(
         assertion = create_client_assertion(
             private_key=private_key,
             client_id='my-app',
-            token_endpoint='https://gateway.viettel.com/oauth/token',
+            token_endpoint='https://developers-access.viettel.vn/security-domain/oauth/token',
             key_id='my-key-id'
         )
     """
@@ -282,7 +282,7 @@ def verify_session_token(token: str, public_key) -> tuple:
 from urllib.parse import urlencode
 
 def build_authorization_url(
-    gateway_base_url: str,
+    gateway_access_url: str,
     client_id: str,
     jar: str
 ) -> str:
@@ -310,7 +310,7 @@ def build_authorization_url(
         'request': jar,
     }
     
-    return f"{gateway_base_url}/oauth/authorize?{urlencode(params)}"
+    return f"{gateway_access_url}/security-domain/oauth/authorize?{urlencode(params)}"
 ```
 
 ### 2.2 Exchange Code for Token
@@ -373,14 +373,14 @@ def exchange_code_for_token(
 
 ```python
 def get_device_phone_number(
-    gateway_base_url: str,
+    gateway_api_url: str,
     access_token: str
 ) -> str:
     """
     Get user's phone number from device network.
     
     Args:
-        gateway_base_url: Gateway base URL
+        gateway_api_url: Gateway API URL (https://developers-api.viettel.vn)
         access_token: OAuth access token
         
     Returns:
@@ -388,7 +388,7 @@ def get_device_phone_number(
         
     Example:
         msisdn = get_device_phone_number(
-            gateway_base_url='https://gateway.viettel.com',
+            gateway_api_url='https://developers-api.viettel.vn',
             access_token=access_token
         )
         if msisdn:
@@ -396,7 +396,7 @@ def get_device_phone_number(
         else:
             print("User not on 4G/5G network")
     """
-    url = f"{gateway_base_url}/camara/number-verification/v1/device-phone-number"
+    url = f"{gateway_api_url}/camara/number-verification/v1/device-phone-number"
     
     response = requests.get(
         url,
@@ -441,7 +441,7 @@ def api_call_with_retry(
     Example:
         response = api_call_with_retry(
             'POST',
-            'https://gateway.viettel.com/oauth/token',
+            'https://developers-access.viettel.vn/security-domain/oauth/token',
             data={'grant_type': 'authorization_code', ...}
         )
     """
@@ -479,7 +479,8 @@ public_key = load_public_key('./keys/public_key.pem')
 CLIENT_ID = 'your-client-id'
 KEY_ID = 'your-key-id'  # Key identifier for JWT headers
 REDIRECT_URI = 'https://your-app.com/callback'
-GATEWAY_URL = 'https://gateway.viettel.com'
+GATEWAY_ACCESS_URL = 'https://developers-access.viettel.vn'  # For OAuth endpoints
+GATEWAY_API_URL = 'https://developers-api.viettel.vn'  # For CAMARA API endpoints
 
 # In-memory state storage (use Redis/DB in production)
 pending_states = {}
@@ -499,7 +500,7 @@ def login():
     )
     
     # 3. Build authorization URL
-    auth_url = build_authorization_url(GATEWAY_URL, CLIENT_ID, jar)
+    auth_url = build_authorization_url(GATEWAY_ACCESS_URL, CLIENT_ID, jar)
     
     return jsonify({'authorization_request': auth_url, 'state': state})
 
@@ -516,7 +517,7 @@ def callback():
     del pending_states[state]  # Mark as used
     
     # 2. Create client assertion
-    token_endpoint = f"{GATEWAY_URL}/oauth/token"
+    token_endpoint = f"{GATEWAY_ACCESS_URL}/security-domain/oauth/token"
     assertion = create_client_assertion(
         private_key=private_key,
         client_id=CLIENT_ID,
@@ -534,7 +535,7 @@ def callback():
     )
     
     # 4. Get phone number
-    msisdn = get_device_phone_number(GATEWAY_URL, access_token)
+    msisdn = get_device_phone_number(GATEWAY_API_URL, access_token)
     
     if not msisdn:
         return jsonify({'error': 'network_error'}), 400

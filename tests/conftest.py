@@ -57,7 +57,8 @@ def app(test_keys):
     os.environ['PRIVATE_KEY_PATH'] = test_keys['private_key_path']
     os.environ['PUBLIC_KEY_PATH'] = test_keys['public_key_path']
     os.environ['GATEWAY_CLIENT_ID'] = 'test-client-id'
-    os.environ['GATEWAY_BASE_URL'] = 'https://gateway.test.com'
+    os.environ['GATEWAY_ACCESS_URL'] = 'https://gateway-access.test.com'
+    os.environ['GATEWAY_API_URL'] = 'https://gateway-api.test.com'
     os.environ['GATEWAY_REDIRECT_URI'] = 'http://localhost:5000/callback'
     
     # Create app with testing config that uses our env vars
@@ -67,7 +68,8 @@ def app(test_keys):
     application.config['PRIVATE_KEY_PATH'] = test_keys['private_key_path']
     application.config['PUBLIC_KEY_PATH'] = test_keys['public_key_path']
     application.config['GATEWAY_CLIENT_ID'] = 'test-client-id'
-    application.config['GATEWAY_BASE_URL'] = 'https://gateway.test.com'
+    application.config['GATEWAY_ACCESS_URL'] = 'https://gateway-access.test.com'
+    application.config['GATEWAY_API_URL'] = 'https://gateway-api.test.com'
     application.config['GATEWAY_REDIRECT_URI'] = 'http://localhost:5000/callback'
     
     with application.app_context():

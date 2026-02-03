@@ -37,7 +37,7 @@ class TestLoginEndpoint:
         data = response.get_json()
         assert 'authorization_request' in data
         assert 'state' in data
-        assert 'gateway.test.com' in data['authorization_request']
+        assert 'gateway-access.test.com' in data['authorization_request']
         
         # Verify state was stored in database
         with app.app_context():
