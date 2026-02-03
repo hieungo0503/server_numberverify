@@ -203,12 +203,15 @@ class SecurityManager:
             'jti': str(uuid.uuid4()), 
         }
         
+        # Only include kid header if key_id is set
+        headers = {}
+        if self.key_id:
+            headers['kid'] = self.key_id
+        
         return jwt.encode(
             payload,
             self.private_key,
-            headers={
-                'kid': self.key_id
-            },
+            headers=headers if headers else None,
             algorithm='RS256'
         )
     

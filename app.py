@@ -51,6 +51,10 @@ def create_app(config_name: str = None):
     # Register health check
     register_health_check(app)
     
+    # Register request logging middleware (for debug mode)
+    if app.debug:
+        register_request_logging(app)
+    
     app.logger.info(f"AFS Backend initialized in {os.getenv('FLASK_ENV', 'development')} mode")
     
     return app
@@ -58,25 +62,76 @@ def create_app(config_name: str = None):
 
 def configure_logging(app):
     """Configure application logging."""
-    if not app.debug:
+    # Create a formatter for consistent log format
+    log_formatter = logging.Formatter(
+        '%(asctime)s [%(levelname)s] %(name)s: %(message)s',
+        datefmt='%Y-%m-%d %H:%M:%S'
+    )
+    
+    if app.debug:
+        # Console handler for debug mode
+        console_handler = logging.StreamHandler()
+        console_handler.setFormatter(log_formatter)
+        console_handler.setLevel(logging.DEBUG)
+        
+        # Add console handler to app logger
+        app.logger.addHandler(console_handler)
+        
+        # Configure root logger and module loggers to also output to console
+        root_logger = logging.getLogger()
+        root_logger.setLevel(logging.DEBUG)
+        root_logger.addHandler(console_handler)
+        
+        # Configure specific module loggers
+        for module_name in ['routes.auth', 'utils.security', 'gateway_client']:
+            module_logger = logging.getLogger(module_name)
+            module_logger.setLevel(logging.DEBUG)
+            module_logger.addHandler(console_handler)
+    else:
         # Create logs directory if it doesn't exist
         if not os.path.exists('logs'):
             os.makedirs('logs')
         
-        # File handler with rotation
+        # File handler with rotation for production
         file_handler = RotatingFileHandler(
             'logs/afs_backend.log',
             maxBytes=10240000,  # 10MB
             backupCount=10
         )
-        file_handler.setFormatter(logging.Formatter(
-            '%(asctime)s %(levelname)s: %(message)s [in %(pathname)s:%(lineno)d]'
-        ))
+        file_handler.setFormatter(log_formatter)
         file_handler.setLevel(logging.INFO)
         app.logger.addHandler(file_handler)
     
-    # Set log level
+    # Set app log level
     app.logger.setLevel(logging.DEBUG if app.debug else logging.INFO)
+
+
+def register_request_logging(app):
+    """Register request/response logging middleware."""
+    from flask import request, g
+    import time
+    
+    @app.before_request
+    def log_request_info():
+        """Log incoming request details."""
+        g.start_time = time.time()
+        app.logger.info(f">>> {request.method} {request.path} - Args: {dict(request.args)}")
+        if request.is_json and request.data:
+            # Log request body (redact sensitive fields)
+            body = request.get_json(silent=True) or {}
+            safe_body = {k: '***' if k in ['password', 'token', 'secret'] else v 
+                        for k, v in body.items()}
+            app.logger.debug(f"    Request body: {safe_body}")
+    
+    @app.after_request
+    def log_response_info(response):
+        """Log outgoing response details."""
+        duration = time.time() - g.get('start_time', time.time())
+        app.logger.info(
+            f"<<< {request.method} {request.path} - "
+            f"Status: {response.status_code} - Duration: {duration:.3f}s"
+        )
+        return response
 
 
 def init_extensions(app):
@@ -189,11 +244,10 @@ def register_health_check(app):
         return jsonify(health_status), status_code
 
 
-# Create application instance for direct running
-app = create_app()
-
-
 if __name__ == '__main__':
+    # Create application instance for direct running
+    app = create_app()
+    
     # Run development server
     app.run(
         host='0.0.0.0',

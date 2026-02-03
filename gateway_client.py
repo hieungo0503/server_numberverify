@@ -51,8 +51,8 @@ class GatewayClient:
     """
     
     # API Endpoints (relative to base URL)
-    AUTHORIZE_ENDPOINT = '/oauth/authorize'
-    TOKEN_ENDPOINT = '/oauth/token'
+    AUTHORIZE_ENDPOINT = '/security-domain/oauth/authorize'
+    TOKEN_ENDPOINT = '/security-domain/oauth/token'
     DEVICE_PHONE_ENDPOINT = '/camara/number-verification/v1/device-phone-number'
     
     def __init__(
@@ -158,21 +158,100 @@ class GatewayClient:
     def build_authorization_url(
         self,
         state: str,
-        scope: str = 'openid phone',
-        login_hint_token: Optional[str] = None
+        scope: str = 'number-verification:device-phone-number',
+        login_hint_token: Optional[str] = None,
+        use_jar: bool = False
     ) -> str:
         """
-        Build the OAuth authorization URL with a signed JAR.
+        Build the OAuth authorization URL.
         
         Args:
             state: CSRF state token.
-            scope: OAuth scopes.
+            scope: OAuth scopes (default: 'number-verification:device-phone-number').
+            login_hint_token: Optional login hint.
+            use_jar: If True, use JAR (JWT Authorization Request). Default: False.
+            
+        Returns:
+            Full authorization URL to redirect the user to.
+        """
+        if use_jar:
+            return self.build_authorization_url_with_jar(state, scope, login_hint_token)
+        else:
+            return self.build_authorization_url_simple(state, scope, login_hint_token)
+    
+    def build_authorization_url_simple(
+        self,
+        state: str,
+        scope: str = 'number-verification:device-phone-number',
+        login_hint_token: Optional[str] = None
+    ) -> str:
+        """
+        Build OAuth authorization URL with simple query parameters.
+        
+        This is the current implementation without signed JAR.
+        
+        Example URL:
+            https://gateway.viettel.com/security-domain/oauth/authorize?
+            client_id=859c9bc7-b617-4cda-8165-6b1208e21e54&
+            response_type=code&
+            redirect_uri=https%3A%2F%2Fgoogle.com&
+            scope=number-verification:device-phone-number&
+            state=...
+        
+        Args:
+            state: CSRF state token.
+            scope: OAuth scopes (default: 'number-verification:device-phone-number').
             login_hint_token: Optional login hint.
             
         Returns:
             Full authorization URL to redirect the user to.
         """
-        # Create signed JAR
+        params = {
+            'client_id': self.client_id,
+            'response_type': 'code',
+            'redirect_uri': self.redirect_uri,
+            'scope': scope,
+            'state': state,
+        }
+        
+        # Add login_hint_token if provided
+        if login_hint_token:
+            params['login_hint_token'] = login_hint_token
+        
+        authorize_url = self._get_full_url(self.AUTHORIZE_ENDPOINT)
+        full_url = f"{authorize_url}?{urlencode(params)}"
+        logger.debug(f"Built authorization URL (simple): {full_url}")
+        return full_url
+    
+    def build_authorization_url_with_jar(
+        self,
+        state: str,
+        scope: str = 'number-verification:device-phone-number',
+        login_hint_token: Optional[str] = None
+    ) -> str:
+        """
+        Build OAuth authorization URL with signed JAR (JWT Authorization Request).
+        
+        This is for future use when the Gateway requires signed requests.
+        The JAR contains all authorization parameters as signed JWT claims.
+        
+        Example URL:
+            https://gateway.viettel.com/security-domain/oauth/authorize?
+            client_id=859c9bc7-b617-4cda-8165-6b1208e21e54&
+            response_type=code&
+            redirect_uri=https%3A%2F%2Fgoogle.com&
+            scope=number-verification:device-phone-number&
+            request=<signed_jwt>
+        
+        Args:
+            state: CSRF state token.
+            scope: OAuth scopes (default: 'number-verification:device-phone-number').
+            login_hint_token: Optional login hint.
+            
+        Returns:
+            Full authorization URL with signed JAR to redirect the user to.
+        """
+        # Create signed JAR containing authorization parameters
         jar = self.security_manager.create_jar(
             redirect_uri=self.redirect_uri,
             state=state,
@@ -180,14 +259,20 @@ class GatewayClient:
             login_hint_token=login_hint_token
         )
         
-        # Build URL with JAR as request parameter
+        # Build URL with both query params and JAR
+        # Query params provide basic info, JAR provides signed verification
         params = {
             'client_id': self.client_id,
-            'request': jar,
+            'response_type': 'code',
+            'redirect_uri': self.redirect_uri,
+            'scope': scope,
+            'request': jar,  # Signed JWT Authorization Request
         }
         
         authorize_url = self._get_full_url(self.AUTHORIZE_ENDPOINT)
-        return f"{authorize_url}?{urlencode(params)}"
+        full_url = f"{authorize_url}?{urlencode(params)}"
+        logger.debug(f"Built authorization URL (with JAR): {authorize_url}?client_id=...&request=<JAR>")
+        return full_url
     
     def exchange_code_for_token(
         self,
