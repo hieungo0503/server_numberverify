@@ -19,10 +19,10 @@ flowchart LR
 
 ## Kết Quả Test
 
-Tất cả 20 test cases đã pass thành công:
+Tất cả 17 test cases đã pass thành công:
 
 ```
-============================= 20 passed in 1.50s ==============================
+============================= 17 passed in 0.72s ==============================
 ```
 
 ---
@@ -35,12 +35,9 @@ Tất cả 20 test cases đã pass thành công:
 sequenceDiagram
     participant App
     participant AFS as AFS Backend
-    participant DB as Database
     
     App->>AFS: POST /login
-    AFS->>AFS: Generate State UUID
-    AFS->>AFS: Create JAR (Signed JWT)
-    AFS->>DB: Save AuthSession
+    AFS->>AFS: Build Authorization URL
     AFS-->>App: {authorization_request: URL}
 ```
 
@@ -51,38 +48,29 @@ sequenceDiagram
 def login():
     try:
         data = request.get_json(silent=True) or {}
-        scope = data.get('scope', 'openid phone')
+        scope = data.get('scope', 'number-verification:device-phone-number')
+        login_hint_token = data.get('login_hint_token')
         
-        # 1. Generate state for CSRF protection
-        security_manager = get_security_manager()
-        state = security_manager.generate_state()
-        
-        # 2. Store state in database
-        auth_session = AuthSession(state=state)
-        db.session.add(auth_session)
-        db.session.commit()
-        
-        # 3. Build authorization URL with signed JAR
+        # Build authorization URL
         gateway_client = get_gateway_client()
         authorization_url = gateway_client.build_authorization_url(
-            state=state,
-            scope=scope
+            scope=scope,
+            login_hint_token=login_hint_token
         )
         
         return jsonify({
-            'authorization_request': authorization_url,
-            'state': state
+            'authorization_request': authorization_url
         }), 200
 ```
 
 ---
 
-### Bước 2: Tạo JAR (JWT Authorization Request)
+### Bước 2: Tạo JAR (JWT Authorization Request) - Optional
 
 JAR là một JWT được ký bằng RSA private key để truyền tham số authorization một cách bảo mật.
 
 ```python
-def create_jar(self, redirect_uri, state, scope='openid phone'):
+def create_jar(self, redirect_uri, scope='openid phone'):
     now = int(time.time())
     
     payload = {
@@ -92,7 +80,6 @@ def create_jar(self, redirect_uri, state, scope='openid phone'):
         'redirect_uri': redirect_uri,
         'scope': scope,
         'response_type': 'code',
-        'state': state,
         'iat': now,
         'exp': now + 300,
         'jti': str(uuid.uuid4()),
@@ -112,9 +99,7 @@ sequenceDiagram
     participant DB as Database
     participant GW as Open Gateway
     
-    App->>AFS: GET /callback?code=...&state=...
-    AFS->>DB: Validate State
-    AFS->>AFS: Mark State as Used
+    App->>AFS: GET /callback?code=...
     AFS->>GW: Exchange Code for Token
     GW-->>AFS: Access Token + ID Token
     AFS->>GW: Get Device Phone Number
@@ -127,31 +112,24 @@ sequenceDiagram
 @auth_bp.route('/callback', methods=['GET'])
 def callback():
     code = request.args.get('code')
-    state = request.args.get('state')
     
-    # 1. CSRF validation
-    auth_session = db.session.get(AuthSession, state)
-    if not auth_session or not auth_session.is_valid():
-        return jsonify({'error': 'invalid_state'}), 400
+    if not code:
+        return jsonify({'error': 'invalid_request'}), 400
     
-    # 2. Mark state as used
-    auth_session.mark_as_used()
-    db.session.commit()
-    
-    # 3. Exchange code for tokens
+    # 1. Exchange code for tokens
     gateway_client = get_gateway_client()
     access_token, id_token = gateway_client.exchange_code_for_token(code)
     
-    # 4. Get device phone number
+    # 2. Get device phone number
     msisdn = gateway_client.get_device_phone_number(access_token)
     
-    # 5. Query or create user
+    # 3. Query or create user
     user = User.query.filter_by(msisdn=msisdn).first()
     
     if not user:
         return jsonify({'error': 'registration_required', 'msisdn': msisdn}), 401
     
-    # 6. Create session token
+    # 4. Create session token
     session_token = security_manager.create_session_token(
         user_id=str(user.id),
         msisdn=user.msisdn
@@ -162,7 +140,7 @@ def callback():
 
 ---
 
-## Database Models
+## Database Model
 
 ### User
 
@@ -173,14 +151,6 @@ def callback():
 | `status`     | VARCHAR(20)  | active/suspended               |
 | `created_at` | TIMESTAMP    | Account creation time          |
 | `last_login` | TIMESTAMP    | Last login time                |
-
-### AuthSession
-
-| Column       | Type         | Description                    |
-|--------------|--------------|--------------------------------|
-| `state`      | UUID         | Primary key (CSRF token)       |
-| `created_at` | TIMESTAMP    | Session creation time          |
-| `is_used`    | BOOLEAN      | Replay attack prevention       |
 
 ---
 
@@ -211,7 +181,7 @@ def _request_with_retry(self, method, url, **kwargs):
 |------|-------|
 | `app.py` | Flask application factory |
 | `config.py` | Environment configuration |
-| `models.py` | SQLAlchemy models |
+| `models.py` | SQLAlchemy models (User) |
 | `gateway_client.py` | Open Gateway API wrapper |
 | `utils/security.py` | RSA, JWT handling |
 | `routes/auth.py` | Auth endpoints |

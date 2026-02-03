@@ -12,7 +12,7 @@ from datetime import datetime
 from flask import Blueprint, request, jsonify, current_app, g
 
 from db import db
-from models import User, AuthSession
+from models import User
 from utils.security import SecurityManager
 from gateway_client import (
     GatewayClient,
@@ -60,19 +60,17 @@ def login():
     """
     Initiate authentication flow.
     
-    Creates a new auth session with state for CSRF protection,
-    generates a signed JAR, and returns the authorization URL.
+    Returns the authorization URL for redirecting the user to Open Gateway.
     
     Request Body (optional):
         {
-            "scope": "openid phone",  // Optional, default: "openid phone"
+            "scope": "openid phone",  // Optional, default: "number-verification:device-phone-number"
             "login_hint_token": "..."  // Optional
         }
     
     Response:
         {
-            "authorization_request": "https://gateway.../authorize?...",
-            "state": "uuid-state"  // For client-side state tracking
+            "authorization_request": "https://gateway.../authorize?..."
         }
     
     Status Codes:
@@ -82,36 +80,24 @@ def login():
     try:
         # Parse optional request body
         data = request.get_json(silent=True) or {}
-        scope = data.get('scope', 'openid phone')
+        scope = data.get('scope', 'number-verification:device-phone-number')
         login_hint_token = data.get('login_hint_token') or current_app.config.get('LOGIN_HINT_TOKEN')
         
-        # Generate state and create auth session
-        security_manager = get_security_manager()
-        state = security_manager.generate_state()
-        
-        # Store state in database for validation
-        auth_session = AuthSession(state=state)
-        db.session.add(auth_session)
-        db.session.commit()
-        
-        # Build authorization URL with signed JAR
+        # Build authorization URL
         gateway_client = get_gateway_client()
         authorization_url = gateway_client.build_authorization_url(
-            state=state,
             scope=scope,
             login_hint_token=login_hint_token
         )
         
-        logger.info(f"Login initiated with state: {state[:8]}...")
+        logger.info("Login initiated")
         
         return jsonify({
-            'authorization_request': authorization_url,
-            'state': state  # Client can use this for frontend state management
+            'authorization_request': authorization_url
         }), 200
         
     except Exception as e:
         logger.error(f"Login initiation failed: {e}", exc_info=True)
-        db.session.rollback()
         return jsonify({
             'error': 'internal_error',
             'message': 'Failed to initiate login'
@@ -123,12 +109,11 @@ def callback():
     """
     Handle OAuth callback from Open Gateway.
     
-    Validates the state (CSRF check), exchanges code for tokens,
+    Exchanges authorization code for tokens,
     retrieves the device phone number, and returns a session token.
     
     Query Parameters:
         code: Authorization code from Open Gateway
-        state: State for CSRF validation
         error: (Optional) Error code if authorization failed
         error_description: (Optional) Human-readable error description
     
@@ -144,7 +129,7 @@ def callback():
     
     Status Codes:
         200: Success
-        400: Invalid state/code or authorization denied
+        400: Invalid code or authorization denied
         401: User requires registration
         503: Gateway service unavailable
     """
@@ -160,38 +145,16 @@ def callback():
     
     # Get required parameters
     code = request.args.get('code')
-    state = request.args.get('state')
     
-    if not code or not state:
+    if not code:
         return jsonify({
             'error': 'invalid_request',
-            'message': 'Missing code or state parameter'
+            'message': 'Missing code parameter'
         }), 400
     
     try:
-        # Validate state (CSRF check)
-        auth_session = db.session.get(AuthSession, state)
-        expiry_minutes = current_app.config.get('SESSION_EXPIRY_MINUTES', 5)
-        
-        if not auth_session:
-            logger.warning(f"Invalid state received: {state[:8]}...")
-            return jsonify({
-                'error': 'invalid_state',
-                'message': 'Invalid state - potential CSRF attack'
-            }), 400
-        
-        if not auth_session.is_valid(expiry_minutes):
-            logger.warning(f"State already used or expired: {state[:8]}...")
-            return jsonify({
-                'error': 'invalid_state',
-                'message': 'State expired or already used'
-            }), 400
-        
-        # Mark state as used (prevent replay attacks)
-        auth_session.mark_as_used()
-        db.session.commit()
-        
         # Exchange code for tokens
+
         gateway_client = get_gateway_client()
         access_token, id_token = gateway_client.exchange_code_for_token(code)
         

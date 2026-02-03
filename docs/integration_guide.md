@@ -66,26 +66,7 @@ def load_public_key(key_path: str):
         )
 ```
 
-### 1.2 Generate State (CSRF Protection)
-
-```python
-import uuid
-
-def generate_state() -> str:
-    """
-    Generate unique state for CSRF protection.
-    
-    Returns:
-        UUID string
-        
-    Usage:
-        state = generate_state()
-        # Store in session/database before redirect
-    """
-    return str(uuid.uuid4())
-```
-
-### 1.3 Create JAR (JWT Authorization Request)
+### 1.2 Create JAR (JWT Authorization Request) - Optional
 
 ```python
 import jwt
@@ -96,7 +77,6 @@ def create_jar(
     private_key,
     client_id: str,
     redirect_uri: str,
-    state: str,
     scope: str = 'openid phone',
     gateway_access_url: str = 'https://developers-access.viettel.vn'
 ) -> str:
@@ -110,7 +90,6 @@ def create_jar(
         private_key: RSA private key object
         client_id: OAuth client ID từ Gateway Portal
         redirect_uri: Callback URL đã đăng ký
-        state: CSRF state token
         scope: OAuth scopes (default: 'openid phone')
         gateway_url: Gateway base URL
         
@@ -121,8 +100,7 @@ def create_jar(
         jar = create_jar(
             private_key=load_private_key('./keys/private_key.pem'),
             client_id='my-app',
-            redirect_uri='https://myapp.com/callback',
-            state='abc-123'
+            redirect_uri='https://myapp.com/callback'
         )
     """
     now = int(time.time())
@@ -134,7 +112,6 @@ def create_jar(
         'redirect_uri': redirect_uri,
         'scope': scope,
         'response_type': 'code',
-        'state': state,
         'iat': now,
         'exp': now + 300,  # 5 minutes
         'jti': str(uuid.uuid4()),
@@ -143,7 +120,7 @@ def create_jar(
     return jwt.encode(payload, private_key, algorithm='RS256')
 ```
 
-### 1.4 Create Client Assertion
+### 1.3 Create Client Assertion
 
 ```python
 def create_client_assertion(
@@ -194,7 +171,7 @@ def create_client_assertion(
     return jwt.encode(payload, private_key, algorithm='RS256', headers=headers)
 ```
 
-### 1.5 Create Session Token
+### 1.4 Create Session Token
 
 ```python
 from datetime import datetime, timedelta, timezone
@@ -239,7 +216,7 @@ def create_session_token(
     return jwt.encode(payload, private_key, algorithm='RS256')
 ```
 
-### 1.6 Verify Session Token
+### 1.5 Verify Session Token
 
 ```python
 def verify_session_token(token: str, public_key) -> tuple:
@@ -284,30 +261,34 @@ from urllib.parse import urlencode
 def build_authorization_url(
     gateway_access_url: str,
     client_id: str,
-    jar: str
+    redirect_uri: str,
+    scope: str = 'number-verification:device-phone-number'
 ) -> str:
     """
-    Build OAuth authorization URL with JAR.
+    Build OAuth authorization URL.
     
     Args:
-        gateway_base_url: Gateway base URL
+        gateway_access_url: Gateway base URL
         client_id: OAuth client ID
-        jar: Signed JAR from create_jar()
+        redirect_uri: Registered callback URI
+        scope: OAuth scopes
         
     Returns:
         Full authorization URL to redirect user
         
     Example:
         url = build_authorization_url(
-            gateway_base_url='https://gateway.viettel.com',
+            gateway_access_url='https://developers-access.viettel.vn',
             client_id='my-app',
-            jar=jar
+            redirect_uri='https://myapp.com/callback'
         )
         # Redirect user to this URL
     """
     params = {
         'client_id': client_id,
-        'request': jar,
+        'response_type': 'code',
+        'redirect_uri': redirect_uri,
+        'scope': scope,
     }
     
     return f"{gateway_access_url}/security-domain/oauth/authorize?{urlencode(params)}"
@@ -340,7 +321,7 @@ def exchange_code_for_token(
         
     Example:
         access_token, id_token = exchange_code_for_token(
-            token_endpoint='https://gateway.viettel.com/oauth/token',
+            token_endpoint='https://developers-access.viettel.vn/security-domain/oauth/token',
             code=request.args.get('code'),
             redirect_uri='https://myapp.com/callback',
             client_id='my-app',
@@ -482,41 +463,27 @@ REDIRECT_URI = 'https://your-app.com/callback'
 GATEWAY_ACCESS_URL = 'https://developers-access.viettel.vn'  # For OAuth endpoints
 GATEWAY_API_URL = 'https://developers-api.viettel.vn'  # For CAMARA API endpoints
 
-# In-memory state storage (use Redis/DB in production)
-pending_states = {}
 
 @app.route('/login', methods=['POST'])
 def login():
-    # 1. Generate state
-    state = generate_state()
-    pending_states[state] = True
-    
-    # 2. Create signed JAR
-    jar = create_jar(
-        private_key=private_key,
+    # Build authorization URL
+    auth_url = build_authorization_url(
+        gateway_access_url=GATEWAY_ACCESS_URL,
         client_id=CLIENT_ID,
-        redirect_uri=REDIRECT_URI,
-        state=state
+        redirect_uri=REDIRECT_URI
     )
     
-    # 3. Build authorization URL
-    auth_url = build_authorization_url(GATEWAY_ACCESS_URL, CLIENT_ID, jar)
-    
-    return jsonify({'authorization_request': auth_url, 'state': state})
+    return jsonify({'authorization_request': auth_url})
 
 
 @app.route('/callback')
 def callback():
     code = request.args.get('code')
-    state = request.args.get('state')
     
-    # 1. Validate state
-    if state not in pending_states:
-        return jsonify({'error': 'invalid_state'}), 400
+    if not code:
+        return jsonify({'error': 'invalid_request'}), 400
     
-    del pending_states[state]  # Mark as used
-    
-    # 2. Create client assertion
+    # 1. Create client assertion
     token_endpoint = f"{GATEWAY_ACCESS_URL}/security-domain/oauth/token"
     assertion = create_client_assertion(
         private_key=private_key,
@@ -525,7 +492,7 @@ def callback():
         key_id=KEY_ID
     )
     
-    # 3. Exchange code for tokens
+    # 2. Exchange code for tokens
     access_token, id_token = exchange_code_for_token(
         token_endpoint=token_endpoint,
         code=code,
@@ -534,13 +501,13 @@ def callback():
         client_assertion=assertion
     )
     
-    # 4. Get phone number
+    # 3. Get phone number
     msisdn = get_device_phone_number(GATEWAY_API_URL, access_token)
     
     if not msisdn:
         return jsonify({'error': 'network_error'}), 400
     
-    # 5. Create session token
+    # 4. Create session token
     # (In production, look up or create user in database)
     session_token = create_session_token(
         private_key=private_key,
@@ -559,7 +526,7 @@ def callback():
 
 | Error Code | Mô Tả | Xử Lý |
 |------------|-------|-------|
-| `invalid_state` | State không hợp lệ | Yêu cầu login lại |
+| `invalid_request` | Thiếu code parameter | Yêu cầu login lại |
 | `network_error` | User không dùng 4G/5G | Hiển thị thông báo bật mobile data |
 | `registration_required` | User chưa đăng ký | Redirect đến trang đăng ký |
 | `token_expired` | Session hết hạn | Refresh hoặc login lại |
@@ -580,9 +547,8 @@ def handle_error(error_code: str, message: str, status: int):
 
 1. **HTTPS Only**: Tất cả communication phải qua HTTPS
 2. **Key Rotation**: Rotate RSA keys định kỳ (6 tháng)
-3. **State Expiry**: State chỉ valid trong 5 phút
-4. **Token Storage**: Lưu session token trong HTTP-only cookies
-5. **Rate Limiting**: Giới hạn request để chống brute force
+3. **Token Storage**: Lưu session token trong HTTP-only cookies
+4. **Rate Limiting**: Giới hạn request để chống brute force
 
 ---
 

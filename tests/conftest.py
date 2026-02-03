@@ -106,18 +106,3 @@ def sample_user(app):
         
         yield user
 
-
-@pytest.fixture
-def sample_auth_session(app):
-    """Create a sample auth session for testing."""
-    from models import AuthSession
-    
-    with app.app_context():
-        session = AuthSession()
-        db.session.add(session)
-        db.session.commit()
-        
-        # Refresh to get the generated state
-        db.session.refresh(session)
-        
-        yield session

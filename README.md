@@ -7,9 +7,8 @@ Hệ thống xác thực MSISDN chuyên nghiệp sử dụng Viettel Open Gatewa
 - ✅ **Xác thực MSISDN**: Xác thực không mật khẩu qua mạng di động
 - ✅ **OAuth 2.0 / OIDC**: Tích hợp bảo mật với Viettel Open Gateway
 - ✅ **JWT Security**: Token ký RS256 cho JAR, client assertions, session
-- ✅ **CSRF Protection**: Bảo vệ state-based cho OAuth flows
 - ✅ **Retry Logic**: Exponential backoff cho API calls ổn định
-- ✅ **20 Test Cases**: Bao phủ toàn bộ chức năng
+- ✅ **17 Test Cases**: Bao phủ toàn bộ chức năng
 
 ## Cấu Trúc Dự Án
 
@@ -18,14 +17,14 @@ Server_v3/
 ├── app.py                 # Flask application entry point
 ├── config.py              # Configuration management
 ├── db.py                  # Database initialization
-├── models.py              # SQLAlchemy ORM models
+├── models.py              # SQLAlchemy ORM models (User)
 ├── gateway_client.py      # Open Gateway API wrapper
 ├── requirements.txt       # Python dependencies
 ├── .env.example           # Environment variables template
 ├── routes/
 │   └── auth.py            # Authentication endpoints
 ├── utils/
-│   └── security.py        # RSA keys, JWT, state management
+│   └── security.py        # RSA keys, JWT management
 ├── tests/
 │   ├── conftest.py        # Pytest fixtures
 │   ├── test_security.py   # Security module tests
@@ -41,21 +40,18 @@ Server_v3/
 └────┬────┘       └──────┬──────┘       └──────┬───────┘
      │  POST /login      │                     │
      │──────────────────>│                     │
-     │                   │ Generate State      │
-     │                   │ Create JAR (JWT)    │
-     │                   │ Save to Database    │
+     │                   │ Build Auth URL      │
      │<──────────────────│                     │
      │ {authorization_   │                     │
      │  request: URL}    │                     │
      │                   │                     │
-     │ Redirect user ────────────────────────>│
+     │ Redirect user ─────────────────────────>│
      │                   │                     │ User Auth
      │<────────────────────────────────────────│
-     │ Redirect with code & state              │
+     │ Redirect with code                      │
      │                   │                     │
      │ GET /callback     │                     │
      │──────────────────>│                     │
-     │                   │ Validate State      │
      │                   │ Exchange Code ──────>│
      │                   │<────────────────────│
      │                   │ Get MSISDN ─────────>│
@@ -127,14 +123,13 @@ flask run --debug --port 5000
 **Response:**
 ```json
 {
-    "authorization_request": "https://gateway.../authorize?...",
-    "state": "uuid-state"
+    "authorization_request": "https://gateway.../authorize?..."
 }
 ```
 
 ### GET /callback
 
-**Parameters:** `code`, `state`
+**Parameters:** `code`
 
 **Success (200):**
 ```json
@@ -149,7 +144,7 @@ flask run --debug --port 5000
 ```
 
 **Errors:**
-- `400` - Invalid state/code
+- `400` - Invalid/missing code
 - `401` - User cần đăng ký
 - `503` - Gateway unavailable
 
@@ -170,8 +165,10 @@ flask run --debug --port 5000
 }
 ```
 
+## Environment Variables
+
 | Variable               | Mô Tả                                              |
-|------------------------|----------------------------------------------------|
+|------------------------|-----------------------------------------------------|
 | FLASK_ENV              | development / production                           |
 | SECRET_KEY             | Flask secret key                                   |
 | DATABASE_URL           | PostgreSQL connection string                       |

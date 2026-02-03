@@ -1,7 +1,7 @@
 """
 AFS Backend Database Models Module.
 
-Defines SQLAlchemy ORM models for User and AuthSession entities.
+Defines SQLAlchemy ORM models for User entity.
 """
 
 import uuid as uuid_lib
@@ -111,76 +111,3 @@ class User(db.Model):
         """Update the last login timestamp to current time."""
         self.last_login = utcnow()
 
-
-class AuthSession(db.Model):
-    """
-    Authentication session model for OAuth state management.
-    
-    Stores temporary OAuth states to prevent CSRF attacks.
-    Sessions expire after a configurable timeout (default: 5 minutes).
-    
-    Attributes:
-        state: UUID state value included in the JAR.
-        created_at: Timestamp when the session was created.
-        is_used: Flag indicating if the state has been consumed.
-    """
-    __tablename__ = 'auth_sessions'
-    
-    state: Mapped[uuid_lib.UUID] = mapped_column(
-        GUID(),
-        primary_key=True,
-        default=uuid_lib.uuid4,
-        comment='State ID included in JWT Authorization Request'
-    )
-    created_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True),
-        default=utcnow,
-        nullable=False,
-        comment='Session creation timestamp'
-    )
-    is_used: Mapped[bool] = mapped_column(
-        Boolean,
-        default=False,
-        nullable=False,
-        comment='Flag to prevent replay attacks'
-    )
-    
-    def __repr__(self) -> str:
-        return f'<AuthSession {self.state}>'
-    
-    def mark_as_used(self) -> None:
-        """Mark this authentication session as used."""
-        self.is_used = True
-    
-    def is_expired(self, expiry_minutes: int = 5) -> bool:
-        """
-        Check if the session has expired.
-        
-        Args:
-            expiry_minutes: Number of minutes after which a session expires.
-            
-        Returns:
-            True if the session is expired, False otherwise.
-        """
-        expiry_time = self.created_at + timedelta(minutes=expiry_minutes)
-        now = utcnow()
-        
-        # Handle timezone-naive datetimes (e.g., from SQLite)
-        if expiry_time.tzinfo is None:
-            now = now.replace(tzinfo=None)
-        
-        return now > expiry_time
-    
-    def is_valid(self, expiry_minutes: int = 5) -> bool:
-        """
-        Check if the session is valid for use.
-        
-        A session is valid if it hasn't been used and hasn't expired.
-        
-        Args:
-            expiry_minutes: Number of minutes after which a session expires.
-            
-        Returns:
-            True if the session is valid, False otherwise.
-        """
-        return not self.is_used and not self.is_expired(expiry_minutes)

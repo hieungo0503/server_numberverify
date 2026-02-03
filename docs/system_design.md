@@ -1,6 +1,6 @@
 # Anti-Fraud Server (AFS) - System Design Document
 
-**Version:** 1.0.0  
+**Version:** 2.0.0  
 **Audience:** Backend Developers, DevOps Engineers, System Architects, Third-Party Developers.
 
 ---
@@ -29,8 +29,8 @@ This document details the internal architecture, data flows, database schema, an
 ### 2.2 Core Modules
 1. **Auth Module (`routes/auth.py`)**: Handles endpoints such as `/login` and `/callback`.
 2. **Gateway Client (`gateway_client.py`)**: Wrapper for interacting with Open Gateway APIs (e.g., Authorize, Token Exchange, Device Info).
-3. **Security Module (`utils/security.py`)**: Manages RSA Key Pairs, JWT signing (JAR, Client Assertion), and state validation.
-4. **Database Models (`models.py`)**: Defines schemas for User and Session entities.
+3. **Security Module (`utils/security.py`)**: Manages RSA Key Pairs, JWT signing (JAR, Client Assertion).
+4. **Database Models (`models.py`)**: Defines schema for User entity.
 
 ---
 
@@ -46,15 +46,6 @@ Stores user information identified by MSISDN.
 | `status`     | VARCHAR(20)  | Default: 'active'            | Status (e.g., active, suspended).    |
 | `created_at` | TIMESTAMP    | Default: now()               | Creation timestamp.                  |
 | `last_login` | TIMESTAMP    | Nullable                     | Last login timestamp.                |
-
-### 3.2 `auth_sessions` Table (Optional - for State Management)
-Stores temporary OAuth states to prevent CSRF attacks. For large-scale deployments, consider using Redis for better performance; however, a database is viable for initial setups.
-
-| Column       | Type         | Constraints                  | Description                          |
-|--------------|--------------|------------------------------|--------------------------------------|
-| `state`      | UUID         | PK                           | State ID included in JAR.            |
-| `created_at` | TIMESTAMP    | Default: now()               | Used for expiring old sessions (>5 minutes). |
-| `is_used`    | BOOLEAN      | Default: False               | Prevents replay attacks.             |
 
 ---
 
@@ -73,15 +64,12 @@ sequenceDiagram
     Note over BE, GW: Setup Phase: Exchange Public Keys & Client ID
 
     App->>BE: POST /login
-    BE->>BE: Generate State (UUID)
-    BE->>BE: Create JAR (Signed JWT)
     BE-->>App: Return { authorization_request: URL }
 
     App->>GW: Redirect to URL
-    GW-->>App: Redirect with Code + State
-    App->>BE: GET /callback?code=...&state=...
+    GW-->>App: Redirect with Code
+    App->>BE: GET /callback?code=...
     
-    BE->>BE: Validate State (CSRF Check)
     BE->>BE: Create Client Assertion (Signed JWT)
     BE->>GW: POST /oauth/token (Code + Assertion)
     GW-->>BE: Return Access Token + ID Token
@@ -100,7 +88,7 @@ sequenceDiagram
 
 ### 4.2 Error Handling Strategy
 - **Gateway Timeout/500 Errors:** Implement retries up to 3 attempts with exponential backoff. If failures persist, return a 503 Service Unavailable to the App.
-- **Invalid State:** Immediately reject with 400 Bad Request, indicating a potential CSRF attack.
+- **Invalid Code:** Reject with 400 Bad Request.
 - **Null MSISDN:** If the user is not on 4G/5G, return a specific error to allow the App to fallback to a WiFi flow (if available) or prompt the user to enable 4G.
 
 ---
@@ -162,7 +150,7 @@ PUBLIC_KEY_PATH=/secrets/public_key.pem
 
 ## 7. Third-Party Integration Guide
 
-This section provides guidance for third-party developers to integrate the AFS authentication solution into their own applications or servers. The AFS Backend exposes a public API for initiating and completing authentication flows. Developers can use the provided endpoints and reference the example helper functions below to handle requests, validations, and error scenarios.
+This section provides guidance for third-party developers to integrate the AFS authentication solution into their own applications or servers. The AFS Backend exposes a public API for initiating and completing authentication flows.
 
 ### 7.1 API Endpoints
 The AFS Backend provides the following public endpoints for authentication:
@@ -175,9 +163,9 @@ The AFS Backend provides the following public endpoints for authentication:
 
 - **GET /callback**  
   Handles the redirect from Open Gateway after user consent.  
-  **Query Parameters:** `code` (authorization code), `state` (CSRF state).  
+  **Query Parameters:** `code` (authorization code).  
   **Response:** JSON with `{"token": "session_token"}` on success, or error details.  
-  **Status Codes:** 200 OK (success), 400 Bad Request (invalid state/code), 401 Unauthorized (new user requires registration), 503 Service Unavailable (gateway issues).
+  **Status Codes:** 200 OK (success), 400 Bad Request (invalid code), 401 Unauthorized (new user requires registration), 503 Service Unavailable (gateway issues).
 
 ### 7.2 Security Considerations for Integration
 - Use HTTPS for all communications.
@@ -187,53 +175,20 @@ The AFS Backend provides the following public endpoints for authentication:
 - Exchange public keys with AFS for JWT validation if extending the flow.
 
 ### 7.3 Example Helper Functions
-Below are Python reference implementations for key operations. These can be adapted to your server-side code (e.g., in Flask, Django, or Node.js equivalents). Assume dependencies like `requests`, `jwt`, and `cryptography` are installed.
+Below are Python reference implementations for key operations.
 
-#### 7.3.1 Function to Initiate Login (Create JAR and Request Authorization URL)
-This function simulates calling `/login` to get the authorization URL. For advanced users, it includes logic to generate a signed JAR locally if needed (though AFS handles this internally).
-
+#### 7.3.1 Function to Initiate Login
 ```python
-import uuid
-import jwt
-from cryptography.hazmat.primitives import serialization
-from cryptography.hazmat.backends import default_backend
 import requests
 
-def initiate_login(afs_url: str, client_id: str, redirect_uri: str, private_key_path: str) -> str:
+def initiate_login(afs_url: str) -> str:
     """
     Calls AFS /login to initiate authentication and returns the authorization URL.
     
     :param afs_url: Base URL of AFS Backend (e.g., 'https://afs.example.com').
-    :param client_id: Your registered client ID.
-    :param redirect_uri: Your registered callback URI.
-    :param private_key_path: Path to your RSA private key for optional JAR signing.
     :return: Authorization redirect URL.
     """
-    # Generate state for CSRF protection
-    state = str(uuid.uuid4())
-    
-    # Optional: Create signed JAR (JWT Authorization Request) if customizing
-    with open(private_key_path, 'rb') as key_file:
-        private_key = serialization.load_pem_private_key(
-            key_file.read(),
-            password=None,
-            backend=default_backend()
-        )
-    
-    jar_payload = {
-        'client_id': client_id,
-        'redirect_uri': redirect_uri,
-        'scope': 'openid phone',
-        'response_type': 'code',
-        'state': state
-    }
-    jar = jwt.encode(jar_payload, private_key, algorithm='RS256')
-    
-    # Call AFS /login (AFS will handle JAR if not provided)
-    response = requests.post(
-        f'{afs_url}/login',
-        json={'jar': jar}  # Optional: Send pre-signed JAR
-    )
+    response = requests.post(f'{afs_url}/login')
     
     if response.status_code == 200:
         return response.json().get('authorization_request')
@@ -241,28 +196,21 @@ def initiate_login(afs_url: str, client_id: str, redirect_uri: str, private_key_
         raise Exception(f'Login initiation failed: {response.text}')
 ```
 
-#### 7.3.2 Function to Handle Callback (Validate Authentication Success/Failure)
-This function processes the callback, validates the response, and handles success or failure.
-
+#### 7.3.2 Function to Handle Callback
 ```python
 import requests
 
-def handle_callback(afs_url: str, code: str, state: str, expected_state: str) -> dict:
+def handle_callback(afs_url: str, code: str) -> dict:
     """
-    Handles the /callback from Open Gateway, validates state, and retrieves session token.
+    Handles the /callback from Open Gateway and retrieves session token.
     
     :param afs_url: Base URL of AFS Backend.
     :param code: Authorization code from query params.
-    :param state: State from query params.
-    :param expected_state: Locally stored state for CSRF validation.
     :return: Dict with 'token' on success or 'error' details.
     """
-    if state != expected_state:
-        return {'error': 'Invalid state - potential CSRF attack', 'status': 400}
-    
     response = requests.get(
         f'{afs_url}/callback',
-        params={'code': code, 'state': state}
+        params={'code': code}
     )
     
     if response.status_code == 200:
@@ -278,8 +226,6 @@ def handle_callback(afs_url: str, code: str, state: str, expected_state: str) ->
 ```
 
 #### 7.3.3 Function for Error Handling and Retry Logic
-This utility function can wrap API calls to AFS with retry logic.
-
 ```python
 import time
 import requests

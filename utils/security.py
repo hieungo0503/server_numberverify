@@ -112,19 +112,9 @@ class SecurityManager:
             )
         return public_key
     
-    def generate_state(self) -> str:
-        """
-        Generate a unique state UUID for CSRF protection.
-        
-        Returns:
-            UUID string to be used as OAuth state parameter.
-        """
-        return str(uuid.uuid4())
-    
     def create_jar(
         self,
         redirect_uri: str,
-        state: str,
         scope: str = 'openid phone',
         response_type: str = 'code',
         login_hint_token: Optional[str] = None,
@@ -138,7 +128,6 @@ class SecurityManager:
         
         Args:
             redirect_uri: OAuth callback URI.
-            state: CSRF state token.
             scope: OAuth scopes (default: 'openid phone').
             response_type: OAuth response type (default: 'code').
             login_hint_token: Optional login hint for user identification.
@@ -156,7 +145,6 @@ class SecurityManager:
             'redirect_uri': redirect_uri,
             'scope': scope,
             'response_type': response_type,
-            'state': state,
             'iat': now,
             'exp': now + 300,  # 5 minutes expiry
             'jti': str(uuid.uuid4()),  # Unique token ID

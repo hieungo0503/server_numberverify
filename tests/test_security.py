@@ -13,22 +13,6 @@ from utils.security import SecurityManager
 class TestSecurityManager:
     """Tests for SecurityManager class."""
     
-    def test_generate_state(self, test_keys):
-        """Test state generation produces valid UUIDs."""
-        manager = SecurityManager(
-            private_key_path=test_keys['private_key_path'],
-            client_id='test-client'
-        )
-        
-        state = manager.generate_state()
-        
-        # Should be a valid UUID
-        assert uuid.UUID(state)
-        
-        # Each call should generate unique state
-        state2 = manager.generate_state()
-        assert state != state2
-    
     def test_create_jar(self, test_keys):
         """Test JAR (JWT Authorization Request) creation."""
         manager = SecurityManager(
@@ -39,7 +23,6 @@ class TestSecurityManager:
         
         jar = manager.create_jar(
             redirect_uri='http://localhost/callback',
-            state='test-state-123',
             scope='openid phone'
         )
         
@@ -57,7 +40,6 @@ class TestSecurityManager:
         
         assert decoded['client_id'] == 'test-client'
         assert decoded['redirect_uri'] == 'http://localhost/callback'
-        assert decoded['state'] == 'test-state-123'
         assert decoded['scope'] == 'openid phone'
         assert decoded['response_type'] == 'code'
         assert 'iat' in decoded
@@ -74,7 +56,6 @@ class TestSecurityManager:
         
         jar = manager.create_jar(
             redirect_uri='http://localhost/callback',
-            state='test-state',
             login_hint_token='hint-token-123'
         )
         

@@ -166,7 +166,6 @@ class GatewayClient:
     
     def build_authorization_url(
         self,
-        state: str,
         scope: str = 'number-verification:device-phone-number',
         login_hint_token: Optional[str] = None,
         use_jar: bool = False
@@ -175,7 +174,6 @@ class GatewayClient:
         Build the OAuth authorization URL.
         
         Args:
-            state: CSRF state token.
             scope: OAuth scopes (default: 'number-verification:device-phone-number').
             login_hint_token: Optional login hint.
             use_jar: If True, use JAR (JWT Authorization Request). Default: False.
@@ -184,13 +182,12 @@ class GatewayClient:
             Full authorization URL to redirect the user to.
         """
         if use_jar:
-            return self.build_authorization_url_with_jar(state, scope, login_hint_token)
+            return self.build_authorization_url_with_jar(scope, login_hint_token)
         else:
-            return self.build_authorization_url_simple(state, scope, login_hint_token)
+            return self.build_authorization_url_simple(scope, login_hint_token)
     
     def build_authorization_url_simple(
         self,
-        state: str,
         scope: str = 'number-verification:device-phone-number',
         login_hint_token: Optional[str] = None
     ) -> str:
@@ -204,11 +201,9 @@ class GatewayClient:
             client_id=859c9bc7-b617-4cda-8165-6b1208e21e54&
             response_type=code&
             redirect_uri=https%3A%2F%2Fgoogle.com&
-            scope=number-verification:device-phone-number&
-            state=...
+            scope=number-verification:device-phone-number
         
         Args:
-            state: CSRF state token.
             scope: OAuth scopes (default: 'number-verification:device-phone-number').
             login_hint_token: Optional login hint.
             
@@ -220,7 +215,6 @@ class GatewayClient:
             'response_type': 'code',
             'redirect_uri': self.redirect_uri,
             'scope': scope,
-            'state': state,
         }
         
         # Add login_hint_token if provided
@@ -231,10 +225,10 @@ class GatewayClient:
         full_url = f"{authorize_url}?{urlencode(params)}"
         logger.debug(f"Built authorization URL (simple): {full_url}")
         return full_url
+
     
     def build_authorization_url_with_jar(
         self,
-        state: str,
         scope: str = 'number-verification:device-phone-number',
         login_hint_token: Optional[str] = None
     ) -> str:
@@ -253,7 +247,6 @@ class GatewayClient:
             request=<signed_jwt>
         
         Args:
-            state: CSRF state token.
             scope: OAuth scopes (default: 'number-verification:device-phone-number').
             login_hint_token: Optional login hint.
             
@@ -263,7 +256,6 @@ class GatewayClient:
         # Create signed JAR containing authorization parameters
         jar = self.security_manager.create_jar(
             redirect_uri=self.redirect_uri,
-            state=state,
             scope=scope,
             login_hint_token=login_hint_token
         )
