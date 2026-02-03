@@ -1,0 +1,26 @@
+# AFS Backend Dependencies
+# Flask Framework
+Flask>=3.0.0
+Flask-CORS>=4.0.0
+Flask-SQLAlchemy>=3.1.0
+
+# Database
+SQLAlchemy>=2.0.0
+psycopg2-binary>=2.9.9
+
+# Security & JWT
+PyJWT>=2.8.0
+cryptography>=41.0.0
+
+# HTTP Client
+requests>=2.31.0
+
+# Configuration
+python-dotenv>=1.0.0
+
+# WSGI Server (Production)
+gunicorn>=21.0.0
+
+# Development & Testing
+pytest>=7.4.0
+pytest-cov>=4.1.0
